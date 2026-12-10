@@ -12,7 +12,7 @@ const TYPE_DESC = {
   ref: '타겟·레퍼런스 (어울리는 기존 게임 믹스 + 핵심 타겟 유저)'
 };
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
