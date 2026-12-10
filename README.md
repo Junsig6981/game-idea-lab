@@ -7,6 +7,6 @@
 2. **GitHub에 폴더 업로드**: 이 폴더(`game-idea-lab`)를 새 GitHub 저장소에 올립니다.
 3. **Vercel 배포**: [Vercel](https://vercel.com)에서 해당 저장소를 Import하고, **Environment Variables**에 아래 변수를 추가한 뒤 Deploy:
    - `GEMINI_API_KEY` = 발급받은 API 키
-   - (선택) `GEMINI_MODEL` = `gemini-2.0-flash` (기본값)
+   - (선택) `GEMINI_MODEL` = `gemini-3.8-flash` (기본값)
 
 > API 키가 없거나 일시적으로 한도를 넘기면 자동으로 내장 조합 엔진으로 동작합니다.
