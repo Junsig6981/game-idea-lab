@@ -65,24 +65,31 @@ ${exclLine}
 }`;
     }
 
-    const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const models = process.env.GEMINI_MODEL
+      ? [process.env.GEMINI_MODEL]
+      : ['gemini-3.8-flash', 'gemini-3.8-flash-lite', 'gemini-2.5-flash'];
 
-    const gRes = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 1.05,
-          responseMimeType: 'application/json'
-        }
-      })
-    });
+    let gRes, lastErr = '';
+    for (const model of models) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      gRes = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 1.05,
+            responseMimeType: 'application/json'
+          }
+        })
+      });
+      if (gRes.ok) break;
+      lastErr = await gRes.text();
+      if (gRes.status !== 503 && gRes.status !== 404 && gRes.status !== 429) break;
+    }
 
-    if (!gRes.ok) {
-      const errText = await gRes.text();
-      return res.status(gRes.status).json({ error: 'Gemini API error', detail: errText.slice(0, 300) });
+    if (!gRes || !gRes.ok) {
+      return res.status(gRes ? gRes.status : 500).json({ error: 'Gemini API error', detail: lastErr.slice(0, 300) });
     }
 
     const data = await gRes.json();
