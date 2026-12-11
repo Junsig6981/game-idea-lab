@@ -297,6 +297,7 @@
       padding: 3px 5px;
     }
     .diag-summary { margin: 8px 0 10px; font-size: 13px; color: var(--text); word-break: keep-all; }
+    .diag-err { margin: 0 0 10px; font-size: 11.5px; color: var(--story); word-break: keep-all; }
     .diag-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
     .diag-badge {
       display: inline-flex;
@@ -438,6 +439,7 @@
         <button id="diagClose" class="diag-close" type="button" aria-label="진단 닫기">✕</button>
       </div>
       <p id="diagSummary" class="diag-summary"></p>
+      <p id="diagErr" class="diag-err" hidden></p>
       <div id="diagBadges" class="diag-badges"></div>
       <div class="diag-hook">
         <span class="diag-hook-label">공유 훅</span>
@@ -837,14 +839,20 @@
             idea
           })
         });
-        if (!res.ok) throw new Error('API ' + res.status);
+        if (!res.ok) {
+          let detail = '';
+          try { detail = (await res.text()).slice(0, 160); } catch {}
+          throw new Error('HTTP ' + res.status + ' ' + detail);
+        }
         const data = await res.json();
-        if (!data || !Array.isArray(data.types)) throw new Error('bad shape');
+        if (!data || !Array.isArray(data.types)) throw new Error('unexpected shape: ' + JSON.stringify(data).slice(0, 140));
         document.getElementById('modePill').textContent = 'Gemini AI 활성';
         return Object.assign({}, data, { _src: 'ai' });
-      } catch {
+      } catch (err) {
         document.getElementById('modePill').textContent = '로컬 조합 엔진';
-        return IdeaEngine.diagnoseIdea(idea, cur.genre);
+        const local = IdeaEngine.diagnoseIdea(idea, cur.genre);
+        local._err = String((err && err.message) || err || '').slice(0, 200);
+        return local;
       }
     }
 
@@ -876,6 +884,13 @@
       panel.hidden = false;
       document.getElementById('diagMode').textContent = d._src === 'ai' ? 'Gemini 진단' : '로컬 진단';
       document.getElementById('diagSummary').textContent = d.summary;
+      const errEl = document.getElementById('diagErr');
+      if (errEl) {
+        const msg = (cur.diagnosis && cur.diagnosis._err) || '';
+        errEl.hidden = !msg;
+        errEl.textContent = msg ? 'AI 진단에 실패해 로컬 엔진으로 진단했습니다.' : '';
+        errEl.title = msg;
+      }
       document.getElementById('diagHook').textContent = d.hook;
       document.getElementById('diagClosing').textContent = d.closing;
 

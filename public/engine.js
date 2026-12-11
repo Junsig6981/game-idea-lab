@@ -682,6 +682,13 @@
     return i < 0 ? 3 : i;
   }
 
+  function hitQuote(text, index) {
+    const norm = String(text || '').replace(/\s+/g, ' ').trim();
+    const start = Math.max(0, Math.min(index, norm.length) - 6);
+    const end = Math.min(norm.length, start + 44);
+    return norm.slice(start, end) + (end < norm.length ? '…' : '');
+  }
+
   function hitRead(idea, genreKey) {
     const gKey = GENRE_DATA[genreKey] ? genreKey : 'roguelike';
     const g = GENRE_DATA[gKey];
@@ -690,21 +697,16 @@
     const types = HIT_ORDER.map(key => {
       const t = HIT_TYPES[key];
       let score = 0;
-      const reasons = [];
+      const quotes = [];
       t.rules.forEach(r => {
-        const text = b[r.b] || '';
+        const text = String(b[r.b] || '').replace(/\s+/g, ' ').trim();
         const m = text.match(r.re);
         if (!m) return;
         score += r.w;
-        const onlyToken = r.re.source !== '\\S';
-        const snip = onlyToken ? hitSnip(text, 42) : hitSnip(m[0], 16);
-        reasons.push(`${r.why} — "${snip}"`);
+        quotes.push({ why: r.why, quote: hitQuote(text, m.index) });
       });
-      if (bias[key]) {
-        score += bias[key];
-        reasons.push(`선택한 장르(${g.label})의 기본 뼈대가 이 유형에 유리합니다`);
-      }
-      return { key, label: t.label, score, strength: hitStrength(score), reasons };
+      if (bias[key]) score += bias[key];
+      return { key, label: t.label, score, strength: hitStrength(score), quotes };
     });
     return { g, gKey, b, types };
   }
@@ -741,9 +743,14 @@
 
     const types = read.types.map(t => {
       const def = HIT_TYPES[t.key];
-      const evidence = t.reasons.length
-        ? hitSnip(t.reasons.slice(0, 2).join(' '), 118)
-        : `아직 이 유형의 재료가 보드에 없습니다 — ${def.hint}`;
+      let evidence;
+      if (t.quotes.length) {
+        evidence = hitSnip(t.quotes.slice(0, 2).map(q => `${q.why} — "${q.quote}"`).join(' '), 140);
+      } else if (t.score > 0) {
+        evidence = `장르(${read.g.label}) 뼈대만으로 약하게 잡힙니다 — 이 유형의 근거는 아직 보드에 없습니다.`;
+      } else {
+        evidence = `아직 이 유형의 재료가 보드에 없습니다 — ${def.hint}`;
+      }
       return { key: t.key, label: t.label, strength: t.strength, evidence };
     });
 
