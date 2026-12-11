@@ -662,10 +662,13 @@
     b.all = `${b.root} ${b.kw}`.trim();
     (idea.nodes || []).forEach(n => {
       if (!n) return;
-      const t = `${n.title || ''} ${n.body || ''}`.trim();
-      if (!t) return;
-      b.all += ' ' + t;
-      if (['art', 'twist', 'loop', 'econ', 'level', 'story', 'ref'].indexOf(n.type) >= 0) b[n.type] += ' ' + t;
+      const t = String(n.title || '').trim();
+      const bd = String(n.body || '').trim();
+      if (!t && !bd) return;
+      // 제목이 본문 앞에 그대로 반복되면 한 번만 남긴다 (인용이 겹쳐 보이지 않게)
+      const text = (t && bd && bd.indexOf(t) === 0) ? bd : `${t} ${bd}`.trim();
+      b.all += ' ' + text;
+      if (['art', 'twist', 'loop', 'econ', 'level', 'story', 'ref'].indexOf(n.type) >= 0) b[n.type] += ' ' + text;
     });
     return b;
   }
