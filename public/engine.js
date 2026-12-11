@@ -684,8 +684,16 @@
 
   function hitQuote(text, index) {
     const norm = String(text || '').replace(/\s+/g, ' ').trim();
-    const start = Math.max(0, Math.min(index, norm.length) - 6);
-    const end = Math.min(norm.length, start + 44);
+    let start = Math.max(0, Math.min(index, norm.length) - 6);
+    if (start > 0) {
+      const sp = norm.indexOf(' ', start);
+      if (sp >= 0 && sp - start <= 8) start = sp + 1;
+    }
+    let end = Math.min(norm.length, start + 44);
+    if (end < norm.length) {
+      const sp = norm.lastIndexOf(' ', end);
+      if (sp > start + 16) end = sp;
+    }
     return norm.slice(start, end) + (end < norm.length ? '…' : '');
   }
 
