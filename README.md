@@ -2,6 +2,8 @@
 
 장르별 게임 기획 마인드맵 & AI 브레인스토밍 웹앱입니다.
 
+지원 장르(9종): ⚔️ 로그라이크 · 🏪 타이쿤·경영 · 🏃 협동 탈출·로블록스 · 🃏 덱빌더·전략 · 📖 내러티브·미스터리 · 🧩 퍼즐·플랫포머 · 🛡️ 수집형·턴제 RPG · 🐉 RPG · 🎯 FPS
+
 ## 무료 배포 3단계
 1. **Gemini 무료 API 키 발급**: [Google AI Studio](https://aistudio.google.com/apikey)에서 `Create API key`로 키 발급 (무료 티어 제공).
 2. **GitHub에 폴더 업로드**: 이 폴더(`game-idea-lab`)를 새 GitHub 저장소에 올립니다.

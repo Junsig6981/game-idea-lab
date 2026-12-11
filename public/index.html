@@ -380,6 +380,7 @@
       return {
         id: uid(),
         genre,
+        genreVer: 2,
         keywords: kw,
         tree: {
           id: 'root',
@@ -401,7 +402,11 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.projects) && parsed.projects.length) return parsed;
+          if (parsed && Array.isArray(parsed.projects) && parsed.projects.length) {
+            // 예전엔 'rpg' 키가 수집형·턴제 RPG였음 → 새 일반/액션 RPG와 구분해 옮겨준다
+            parsed.projects.forEach(p => { if (!p.genreVer && p.genre === 'rpg') p.genre = 'turnrpg'; });
+            return parsed;
+          }
         }
       } catch {}
       const first = makeProject('roguelike', '');
