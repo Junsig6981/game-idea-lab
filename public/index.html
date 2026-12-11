@@ -863,7 +863,7 @@
       const idea = gatherIdea();
       if (!idea.title && !idea.body) { setStatus('먼저 보드에 아이디어를 만들어 주세요'); return; }
       btn.disabled = true;
-      setStatus('히트 유형 진단 중...');
+      setStatus('히트 유형 진단 중... (AI는 최대 1분 정도 걸릴 수 있어요)');
       const result = await requestDiagnosis(idea);
       cur.keywords = idea.keywords;
       cur.diagnosis = result;
