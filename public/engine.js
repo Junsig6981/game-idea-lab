@@ -532,9 +532,319 @@
     return { title, body };
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // 🎯 히트 유형 진단 — 잘 팔리는 인디 게임 6+1 유형 (MGD / Chris Zukowski)
+  //  ① 아름다운 그래픽 ② 하이 콘셉트 ③ 엄청난 중독성 ④ 끝없는 깊이
+  //  ⑤ 소외된 팬층 챙기기 ⑥ 웃긴 샌드박스 +1 프렌드슬롭
+  // ─────────────────────────────────────────────────────────────
+  const HIT_ORDER = ['graphics', 'highconcept', 'addictive', 'depth', 'niche', 'sandbox', 'friendslop'];
+  const HIT_STRENGTHS = ['강', '중', '약', '없음'];
+  const HIT_GENRE_BIAS = {
+    roguelike: { addictive: 2 },
+    tycoon: { depth: 2, graphics: 1 },
+    coop: { friendslop: 3, sandbox: 1 },
+    deck: { addictive: 2, depth: 1 },
+    narrative: { niche: 2, graphics: 1 },
+    puzzle: { graphics: 2, highconcept: 1 },
+    turnrpg: { niche: 1, depth: 1, addictive: 1 },
+    rpg: { depth: 2, niche: 2 },
+    fps: { addictive: 1, graphics: 1 }
+  };
+
+  const HIT_TYPES = {
+    graphics: {
+      label: '① 아름다운 그래픽',
+      hookTail: '스크린샷 한 장으로 "와"가 나오는 유형',
+      proof: { medium: '개발 중 스크린샷·GIF (출시 6~12개월 전부터 주 1회)', why: '플레이가 아니라 화면이 훅이므로, 완성 전 화면을 계속 보여주는 것 자체가 마케팅이 됩니다.' },
+      trap: '그래픽만 좋고 플레이는 비슷하면 첫 리뷰가 "예쁜데 할 게 없다"가 됩니다.',
+      action: '아트 노드를 문장이 아니라 실제 화면 콘셉트아트 1장으로 그려 이번 주에 GIF로 올려 보세요.',
+      hint: '조명·색·질감처럼 화면을 결정하는 한 가지를 아트 노드에 못 박아야 합니다.',
+      rules: [
+        { b: 'art', re: /\S/, w: 3, why: '아트·연출 노드가 이미 채워져 있어 화면 한 장으로 말할 재료가 있습니다' },
+        { b: 'all', re: /조명|빛|랜턴|그림자|채도|톤|질감|렌더|카메라|연출|배경/, w: 2, why: '시청각 연출 어휘가 컨셉 안에 있습니다' },
+        { b: 'all', re: /도트|픽셀|HD-2D|2\.5D|수채화|잉크|스톱모션|로우폴리|쿼터뷰|틸트시프트|저채도/, w: 2, why: '화풍을 이름으로 특정해 비주얼 정체성이 한 줄로 설명됩니다' },
+        { b: 'all', re: /미술관|그림|색을|조각|인형극|하늘섬|놀이공원|무지개/, w: 1, why: '소재 자체가 그림이 되는 컨셉입니다' }
+      ]
+    },
+    highconcept: {
+      label: '② 하이 콘셉트',
+      hookTail: '한두 문장만 듣고 "해보고 싶다"가 나오는 유형',
+      proof: { medium: '한 줄 소개 + 5분 무료 체험판', why: '설명이 아니라 체험으로 증명하는 유형 — 무료판을 먼저 풀어 입소문을 만듭니다.' },
+      trap: '장르를 두 개 섞는 순간 하이 콘셉트가 아니라 설명이 필요한 게임이 됩니다 — 비틀기는 하나만, 나머지는 극단으로.',
+      action: '비틀기를 한 문장 피치로 다시 씁니다: "○○인데 △△만 다르다" — 열 단어 안에 끝나야 합니다.',
+      hint: '익숙한 장르에서 딱 하나만 비트는 문장(대신·없다·오직)이 필요합니다.',
+      rules: [
+        { b: 'twist', re: /\S/, w: 3, why: '비틀기 노드에 한 문장으로 요약되는 대비가 있습니다' },
+        { b: 'all', re: /대신|없고|없다|아예|전부|오직|딱 하나|거꾸로|반대로|대가로/, w: 2, why: '극단적 대비 표현이 한 줄 피치의 재료입니다' },
+        { b: 'root', re: /×|크로스/, w: 1, why: '제목이 두 요소의 충돌을 한 줄에 담았습니다' },
+        { b: 'kw', re: /\S/, w: 1, why: '키워드가 익숙한 장르에 낯선 한 조각을 얹고 있습니다' }
+      ]
+    },
+    addictive: {
+      label: '③ 엄청난 중독성',
+      hookTail: '스샷은 평범한데 한 판 하면 못 끊는 유형',
+      proof: { medium: '데모(플레이 시간 측정) + 스트리머 플레이 영상', why: '재미가 스크린샷에 안 보이니 직접 해보게 하거나, 남이 빠져드는 모습을 보여줘야 합니다.' },
+      trap: '중독성은 스크린샷에 안 보입니다 — 이미지 홍보만 돌리면 아무도 재미를 모릅니다.',
+      action: '2주 안에 데모를 만들어 1판 평균 플레이 시간을 재세요 (목표: 절반이 25분 이상).',
+      hint: '한 판이 몇 초·몇 분인지, 어떤 숫자가 눈덩이처럼 커지는지 정해야 합니다.',
+      rules: [
+        { b: 'loop', re: /\S/, w: 3, why: '코어 루프가 짧은 반복 단위로 끊겨 있습니다' },
+        { b: 'all', re: /\d+\s*초|\d+\s*분|웨이브|콤보|한 판|턴|라운드|빌드|시너지|배율|클리어|파밍|드래프트/, w: 2, why: '반복 단위를 세는 어휘가 보입니다' },
+        { b: 'all', re: /폭발|눈덩이|무한|숫자|배로|3배|10배|쾌감|손맛/, w: 2, why: '수치가 커지는 쾌감은 스크린샷에 안 잡히는 중독성 신호입니다' }
+      ]
+    },
+    depth: {
+      label: '④ 끝없는 깊이',
+      hookTail: '시스템이 이야기를 계속 만들어 내는 유형',
+      proof: { medium: '멀리서 잡은 한 컷 + 플레이어가 쓴 이야기', why: '시스템이 만든 판을 한 장에 담아 "이런 게 가능하다"를 보여주는 매체입니다.' },
+      trap: '깊이형은 개발 기간이 아주 깁니다 — 첫 작품으로 잡으면 완성 전에 지칩니다.',
+      action: '첫 작품이라면 깊이형은 줄이고, 작은 게임으로 먼저 타석을 세우세요.',
+      hint: '재화·성장 노드나 레벨 노드에 조합·생산 구조가 있어야 합니다.',
+      rules: [
+        { b: 'econ', re: /\S/, w: 3, why: '재화·성장 노드가 시스템으로 이야기를 만들 구조를 갖고 있습니다' },
+        { b: 'level', re: /\S/, w: 1, why: '레벨·맵 노드에 규칙 변주가 있어 반복해도 판이 달라집니다' },
+        { b: 'all', re: /영지|마을|경영|자동화|생산|시설|경제|평판|관리|조합|공장|시뮬|투자|거점/, w: 2, why: '시스템이 이야기를 생성하는 깊이형 어휘가 있습니다' },
+        { b: 'all', re: /분해|재련|개조|연구|계보|세공/, w: 1, why: '조합·개조 계통이 있어 파고들 여지가 있습니다' }
+      ]
+    },
+    niche: {
+      label: '⑤ 소외된 팬층 챙기기',
+      hookTail: '"우리가 기다리던 그 게임"이 되는 유형',
+      proof: { medium: '그 팬덤이 모이는 커뮤니티(디스코드·레딧·카페)에 먼저 공개', why: '만들기 전 검증이 가장 쉬운 유형 — 팬이 많은지, 원하는 신작이 없는지 먼저 확인합니다.' },
+      trap: '팬덤 검증 없이 시작하면 "그 게임"이 아니라 "비슷한 게임"이 됩니다.',
+      action: '타깃 팬덤 커뮤니티 3곳에서 이 컨셉 한 줄 반응을 먼저 확인하세요.',
+      hint: '팬이 많고 신작이 끊긴 취향(설정·세계관)을 노려야 합니다.',
+      rules: [
+        { b: 'ref', re: /\S/, w: 2, why: '레퍼런스 노드가 이미 특정 팬층을 지목하고 있습니다' },
+        { b: 'story', re: /\S/, w: 1, why: '스토리 훅이 있어 세계관을 원하는 층을 끌 수 있습니다' },
+        { b: 'all', re: /조선|마법 학교|드래곤|기사|왕국|영지|판타지|서사|세계관|로어|후계자|혈족|성전/, w: 1, why: '기존 작품이 비워 둔 설정 취향이 보입니다' },
+        { b: 'all', re: /기다리던|그 게임|팬|커뮤니티|마니아|충성/, w: 2, why: '팬덤을 직접 부르는 표현이 있습니다' }
+      ]
+    },
+    sandbox: {
+      label: '⑥ 웃긴 샌드박스',
+      hookTail: '물리·버그·폭발로 웃긴 장면이 계속 터지는 유형',
+      proof: { medium: '플레이어가 만든 클립 모음(숏폼)', why: '개발자가 웃긴 장면을 다 만들 필요 없이 판만 깔아주면 플레이어가 만들어 퍼뜨립니다.' },
+      trap: '웃긴 장면을 개발자가 다 만들려 하면 샌드박스가 아니라 스크립트 게임이 됩니다.',
+      action: '웃긴 장면은 직접 만들지 말고 물리·규칙만 정해 플레이어에게 맡기세요.',
+      hint: '플레이어가 망가뜨릴 수 있는 물리·규칙 하나가 필요합니다.',
+      rules: [
+        { b: 'all', re: /물리|랙돌|폭발|부숴|부수|넘어|튕|던져|괴식|엉뚱|아무거나|자유도|샌드박스|웃긴|우스꽝|코미디|장난/, w: 2, why: '플레이어가 만드는 웃긴 장면이 계속 나올 재료입니다' },
+        { b: 'ref', re: /개리|Goat|TABS|샌드박스|시뮬레이터/, w: 2, why: '레퍼런스가 이미 샌드박스 계열을 가리킵니다' },
+        { b: 'all', re: /실패|망가|엉망|사고|구르|날아/, w: 1, why: '실패가 웃음이 되는 동작 어휘가 있습니다' }
+      ]
+    },
+    friendslop: {
+      label: '+1 프렌드슬롭',
+      hookTail: '친구들과 음성 채팅하며 같이 망가지는 유형',
+      proof: { medium: '친구 4인 묶음 구매 + 방송·클립', why: '구매 단위가 1명이 아니라 친구 무리 — 넷이 같이 망가지는 장면이 곧 광고입니다.' },
+      trap: '혼자 하면 재미없습니다 — 1인 구매로는 안 팔리고, 친구가 없으면 첫인상이 비어 보입니다.',
+      action: '친구 4인 기준으로 가격·로비·역할 분담을 설계하고 2~4개월 범위로 줄이세요.',
+      hint: '친구가 같이 망가질 수 있는 역할 분담이나 보이스 요소가 필요합니다.',
+      rules: [
+        { b: 'all', re: /친구|팀|파티|협동|보이스|음성|함께|같이|4인|2~4인|멀티|분담/, w: 3, why: '구매 단위를 친구 묶음으로 만드는 표현이 이미 있습니다' },
+        { b: 'ref', re: /리썰|체인드|피코|디스코드|파티/, w: 2, why: '레퍼런스가 친구 단위 구매를 전제로 합니다' },
+        { b: 'loop', re: /로비|출구|탈출|정산|라운드|웨이브/, w: 1, why: '짧은 라운드 루프가 친구들과 여러 판 돌리기 좋습니다' }
+      ]
+    }
+  };
+
+  function hitSnip(s, n) {
+    const t = String(s || '').replace(/\s+/g, ' ').trim();
+    return t.length > n ? t.slice(0, n - 1) + '…' : t;
+  }
+
+  function hitBuckets(idea) {
+    idea = idea || {};
+    const b = { all: '', root: '', kw: '', art: '', twist: '', loop: '', econ: '', level: '', story: '', ref: '' };
+    b.root = `${idea.title || ''} ${idea.body || ''}`.trim();
+    b.kw = String(idea.keywords || '').trim();
+    b.all = `${b.root} ${b.kw}`.trim();
+    (idea.nodes || []).forEach(n => {
+      if (!n) return;
+      const t = `${n.title || ''} ${n.body || ''}`.trim();
+      if (!t) return;
+      b.all += ' ' + t;
+      if (['art', 'twist', 'loop', 'econ', 'level', 'story', 'ref'].indexOf(n.type) >= 0) b[n.type] += ' ' + t;
+    });
+    return b;
+  }
+
+  function hitStrength(score) {
+    if (score >= 5) return '강';
+    if (score >= 3) return '중';
+    if (score >= 1) return '약';
+    return '없음';
+  }
+
+  function hitStrengthRank(s) {
+    const i = HIT_STRENGTHS.indexOf(s);
+    return i < 0 ? 3 : i;
+  }
+
+  function hitRead(idea, genreKey) {
+    const gKey = GENRE_DATA[genreKey] ? genreKey : 'roguelike';
+    const g = GENRE_DATA[gKey];
+    const b = hitBuckets(idea);
+    const bias = HIT_GENRE_BIAS[gKey] || {};
+    const types = HIT_ORDER.map(key => {
+      const t = HIT_TYPES[key];
+      let score = 0;
+      const reasons = [];
+      t.rules.forEach(r => {
+        const text = b[r.b] || '';
+        const m = text.match(r.re);
+        if (!m) return;
+        score += r.w;
+        const onlyToken = r.re.source !== '\\S';
+        const snip = onlyToken ? hitSnip(text, 42) : hitSnip(m[0], 16);
+        reasons.push(`${r.why} — "${snip}"`);
+      });
+      if (bias[key]) {
+        score += bias[key];
+        reasons.push(`선택한 장르(${g.label})의 기본 뼈대가 이 유형에 유리합니다`);
+      }
+      return { key, label: t.label, score, strength: hitStrength(score), reasons };
+    });
+    return { g, gKey, b, types };
+  }
+
+  function diagnoseIdea(idea, genreKey) {
+    idea = idea || {};
+    const read = hitRead(idea, genreKey);
+    const ranked = read.types.slice().sort((a, c) => c.score - a.score);
+    let primary = ranked[0];
+    if (primary.strength === '없음') primary = Object.assign({}, primary, { strength: '약' });
+    const second = ranked[1];
+    const secondary = second && second.score >= 3 ? second : null;
+    const pt = HIT_TYPES[primary.key];
+
+    const title = hitSnip(idea.title || read.g.label, 28);
+    const oneLiner = hitSnip(idea.body || (idea.nodes && idea.nodes[0] && idea.nodes[0].body) || '', 44);
+    const artSnippet = hitSnip(read.b.art || read.b.root, 34);
+    const depthNoun = /영지/.test(read.b.all) ? '영지' : (/마을|도시/.test(read.b.all) ? '마을' : (/가게|매장/.test(read.b.all) ? '가게' : '판'));
+
+    const hooks = {
+      graphics: `플레이어가 친구에게 "이거 봐, ${artSnippet}"라고 말하거나 ${title}의 화면 한 장을 그대로 보여주고 싶어진다.`,
+      highconcept: `플레이어가 친구에게 "${oneLiner || title}"라고 말하거나 5분 체험판 링크를 그대로 보여주고 싶어진다.`,
+      addictive: `플레이어가 친구에게 "이거 한 판만 해봐"라고 말하거나 데모에서 한 판 더 누르는 자기 모습을 보여주고 싶어진다.`,
+      depth: `플레이어가 친구에게 "내 ${depthNoun} 이렇게 됐어"라고 말하거나 ${title}의 판을 멀리서 잡은 한 컷을 보여주고 싶어진다.`,
+      niche: `플레이어가 친구에게 "우리가 기다리던 그 게임 나왔다"고 말하거나 같은 팬덤 친구에게 링크를 보여주고 싶어진다.`,
+      sandbox: `플레이어가 친구에게 "이것 봐"라며 방금 만든 웃긴 장면 클립을 보여주고 싶어진다.`,
+      friendslop: `플레이어가 친구에게 "너 하나만 더 오면 4인 된다"고 말하거나 넷이 같이 망가지는 방송 장면을 보여주고 싶어진다.`
+    };
+
+    const weakHook = primary.score < 3;
+    const summary = weakHook
+      ? `${title} — 주 유형 후보는 ${primary.label}이지만 아직 공유 훅이 흐립니다. 훅을 한 문장으로 만드는 일이 먼저입니다.`
+      : `${title} — 주 유형은 ${primary.label}${secondary ? `, 보조는 ${secondary.label}` : ''}. ${pt.hookTail}입니다.`;
+
+    const types = read.types.map(t => {
+      const def = HIT_TYPES[t.key];
+      const evidence = t.reasons.length
+        ? hitSnip(t.reasons.slice(0, 2).join(' '), 118)
+        : `아직 이 유형의 재료가 보드에 없습니다 — ${def.hint}`;
+      return { key: t.key, label: t.label, strength: t.strength, evidence };
+    });
+
+    const proof = [{ medium: pt.proof.medium, why: pt.proof.why }];
+    if (secondary) {
+      const st = HIT_TYPES[secondary.key];
+      proof.push({ medium: `${st.proof.medium} (보조)`, why: st.proof.why });
+    }
+
+    const noneCount = types.filter(t => t.strength === '없음').length;
+    const risks = [pt.trap];
+    if (noneCount >= 4) {
+      risks.push(`7개 중 ${noneCount}개 유형이 "없음" — 지금 상태로는 어느 매체로 알려도 훅이 흐립니다. 하나를 골라 강하게 키우세요.`);
+    } else if (!secondary) {
+      risks.push('주 유형 하나에만 기대고 있습니다 — 보조 유형을 하나 세우면 증명 매체를 두 개 쓸 수 있습니다.');
+    } else {
+      risks.push(HIT_TYPES[secondary.key].trap);
+    }
+
+    const actions = [pt.action];
+    if (secondary) actions.push(HIT_TYPES[secondary.key].action);
+    actions.push('주 유형 매체 1개에 이번 주 안에 실제로 한 번 올리고 반응을 기록하세요.');
+    if (weakHook) actions.unshift('공유 훅을 먼저 한 문장으로 만드세요: "친구에게 ___라고 말하고 싶어지는가?"');
+
+    return {
+      summary,
+      primary: { key: primary.key, label: primary.label, strength: primary.strength },
+      secondary: secondary ? { key: secondary.key, label: secondary.label, strength: secondary.strength } : null,
+      hook: hooks[primary.key],
+      types,
+      proof,
+      risks,
+      nextActions: actions.slice(0, 3),
+      closing: '스스로에게: 지금 이 게임에서 남에게 퍼뜨리고 싶어지는 요소는 무엇인가요?',
+      _src: 'local'
+    };
+  }
+
+  function normalizeDiagnosis(raw) {
+    const d = (raw && typeof raw === 'object') ? raw : {};
+    const labelOf = key => (HIT_TYPES[key] ? HIT_TYPES[key].label : String(key || ''));
+    const cleanStrength = s => (HIT_STRENGTHS.indexOf(s) >= 0 ? s : (/^강/.test(String(s)) ? '강' : (/^중/.test(String(s)) ? '중' : (/^약/.test(String(s)) ? '약' : '없음'))));
+
+    const rawTypes = Array.isArray(d.types) ? d.types : [];
+    const types = HIT_ORDER.map(key => {
+      const found = rawTypes.find(t => t && (t.key === key || String(t.label || '').indexOf(HIT_TYPES[key].label.slice(1, 6)) >= 0));
+      const f = found || {};
+      return {
+        key,
+        label: HIT_TYPES[key].label,
+        strength: cleanStrength(f.strength),
+        evidence: hitSnip(f.evidence || f.reason || '모델 응답에 이 유형의 근거가 없습니다.', 140)
+      };
+    });
+
+    const mkSide = side => {
+      if (!side || typeof side !== 'object') return null;
+      const key = HIT_ORDER.indexOf(side.key) >= 0 ? side.key : HIT_ORDER.find(k => String(side.label || '').indexOf(HIT_TYPES[k].label.slice(1, 6)) >= 0);
+      if (!key) return null;
+      const fallback = types.find(t => t.key === key);
+      return { key, label: labelOf(key), strength: cleanStrength(side.strength || (fallback && fallback.strength)) };
+    };
+
+    let proof = d.proof;
+    if (typeof proof === 'string') proof = [{ medium: proof, why: '' }];
+    if (!Array.isArray(proof)) proof = [];
+    proof = proof.filter(p => p && (p.medium || typeof p === 'string')).map(p => (typeof p === 'string' ? { medium: p, why: '' } : { medium: String(p.medium || ''), why: String(p.why || '') }));
+    if (!proof.length) proof = [{ medium: HIT_TYPES.graphics.proof.medium, why: '주 유형에 맞는 매체를 먼저 하나 고르세요.' }];
+
+    const risks = (Array.isArray(d.risks) ? d.risks : (d.risk ? [d.risk] : [])).map(r => String(r)).filter(Boolean);
+    const nextActions = (Array.isArray(d.nextActions) ? d.nextActions : (Array.isArray(d.actions) ? d.actions : [])).map(a => String(a)).filter(Boolean).slice(0, 3);
+
+    let primary = mkSide(d.primary);
+    if (!primary) {
+      const top = types.slice().sort((a, b) => hitStrengthRank(a.strength) - hitStrengthRank(b.strength))[0];
+      primary = top ? { key: top.key, label: top.label, strength: top.strength } : { key: 'highconcept', label: HIT_TYPES.highconcept.label, strength: '약' };
+    }
+    const secondary = mkSide(d.secondary);
+
+    return {
+      summary: hitSnip(d.summary || `${primary.label} 중심의 기획입니다.`, 160),
+      primary,
+      secondary: secondary && secondary.key !== primary.key ? secondary : null,
+      hook: String(d.hook || `플레이어가 친구에게 "${primary.label}"라고 말하고 싶어지는 장면을 아직 못 찾았습니다.`),
+      types,
+      proof,
+      risks: risks.length ? risks : [HIT_TYPES[primary.key] ? HIT_TYPES[primary.key].trap : '공유 훅이 안 보이면 그것이 가장 큰 리스크입니다.'],
+      nextActions: nextActions.length ? nextActions : (HIT_TYPES[primary.key] ? [HIT_TYPES[primary.key].action] : []),
+      closing: String(d.closing || '스스로에게: 지금 이 게임에서 남에게 퍼뜨리고 싶어지는 요소는 무엇인가요?'),
+      _src: d._src || 'ai'
+    };
+  }
+
   global.IdeaEngine = {
     GENRES: GENRE_DATA,
     generateSeed,
-    generateNode
+    generateNode,
+    diagnoseIdea,
+    normalizeDiagnosis,
+    HIT_ORDER,
+    HIT_TYPES,
+    HIT_STRENGTHS
   };
 })(window);
