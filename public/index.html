@@ -158,6 +158,20 @@
       white-space: nowrap;
       flex-shrink: 0;
     }
+    .desc-row { margin-top: 8px; }
+    .desc-row textarea {
+      width: 100%;
+      min-height: 46px;
+      resize: vertical;
+      padding: 9px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1.45;
+    }
 
     .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 12px; }
     .status-txt { font-size: 12px; color: var(--muted); margin-left: 4px; }
@@ -413,13 +427,16 @@
 
     <div class="mixer">
       <div class="mixer-row">
-        <input id="kwInput" type="text" placeholder="키워드 입력 (예: 고양이, 편의점)" />
+        <input id="kwInput" type="text" placeholder="키워드 (여러 개는 쉼표로: 고양이, 편의점, 타임루프)" />
         <button id="mixBtn" class="btn primary sm">✨ AI로 섞기</button>
+      </div>
+      <div class="desc-row">
+        <textarea id="descInput" rows="2" placeholder="문장으로 설명 (선택): 예) 밤마다 손님이 유령으로 바뀌는 편의점을 지키는 알바생 게임"></textarea>
       </div>
       <div class="kw-tags" id="kwTags">
         <button type="button" class="kw-tag">🧪 포션, 연금술</button>
-        <button type="button" class="kw-tag">🏮 조선 판타지</button>
-        <button type="button" class="kw-tag">🐱 고양이, 편의점</button>
+        <button type="button" class="kw-tag">🏮 조선, 좀비, 상단</button>
+        <button type="button" class="kw-tag">🐱 고양이, 편의점, 타임루프</button>
         <button type="button" class="kw-tag">⏳ 시간 루프</button>
         <button type="button" class="kw-tag">🚇 유령 지하철</button>
         <button type="button" class="kw-tag">🤖 고장난 AI</button>
@@ -491,20 +508,35 @@
     };
 
     const STORAGE_KEY = 'game_idea_lab_web_v1';
+    const AI_TIMEOUT_MS = 30000;   // AI가 이 시간을 넘기면 로컬 엔진으로 바로 대신 생성한다
     let store = loadStore();
     let selectedId = getCur().tree.id;
     let editingId = null;
+    let busy = false;
 
     function uid() { return 'n_' + Math.random().toString(36).slice(2, 8); }
     function setStatus(msg) { document.getElementById('statusTxt').textContent = msg; }
+    function readKw() { return (document.getElementById('kwInput').value || '').trim(); }
+    function readDesc() { return (document.getElementById('descInput').value || '').trim(); }
+
+    function setBusy(on) {
+      busy = on;
+      ['mixBtn', 'newSeedBtn', 'expandAllBtn', 'diagBtn'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = on;
+      });
+    }
 
     async function callAI(payload, fallbackFn) {
-      setStatus('AI 생성 중...');
+      setStatus('AI 생성 중... (30초 넘으면 로컬 엔진으로)');
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), AI_TIMEOUT_MS);
       try {
         const res = await fetch('/api/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(payload),
+          signal: ctl.signal
         });
         if (!res.ok) throw new Error('API ' + res.status);
         const data = await res.json();
@@ -513,18 +545,21 @@
         return data;
       } catch {
         document.getElementById('modePill').textContent = '로컬 조합 엔진';
-        setStatus('로컬 엔진으로 생성됨');
+        setStatus('AI 응답이 없어 로컬 엔진으로 생성했어요');
         return fallbackFn();
+      } finally {
+        clearTimeout(timer);
       }
     }
 
-    function makeProject(genre = 'roguelike', kw = '') {
-      const seed = IdeaEngine.generateSeed(genre, kw);
+    function makeProject(genre = 'roguelike', kw = '', desc = '') {
+      const seed = IdeaEngine.generateSeed(genre, kw, desc);
       return {
         id: uid(),
         genre,
         genreVer: 2,
         keywords: kw,
+        description: desc,
         tree: {
           id: 'root',
           type: 'root',
@@ -532,9 +567,9 @@
           body: seed.body,
           pinned: true,
           children: [
-            { id: uid(), type: 'loop', ...IdeaEngine.generateNode(genre, 'loop', kw), pinned: true, children: [] },
-            { id: uid(), type: 'story', ...IdeaEngine.generateNode(genre, 'story', kw), pinned: false, children: [] },
-            { id: uid(), type: 'twist', ...IdeaEngine.generateNode(genre, 'twist', kw), pinned: true, children: [] }
+            { id: uid(), type: 'loop', ...IdeaEngine.generateNode(genre, 'loop', kw, '', desc), pinned: true, children: [] },
+            { id: uid(), type: 'story', ...IdeaEngine.generateNode(genre, 'story', kw, '', desc), pinned: false, children: [] },
+            { id: uid(), type: 'twist', ...IdeaEngine.generateNode(genre, 'twist', kw, '', desc), pinned: true, children: [] }
           ]
         }
       };
@@ -547,7 +582,10 @@
           const parsed = JSON.parse(raw);
           if (parsed && Array.isArray(parsed.projects) && parsed.projects.length) {
             // 예전엔 'rpg' 키가 수집형·턴제 RPG였음 → 새 일반/액션 RPG와 구분해 옮겨준다
-            parsed.projects.forEach(p => { if (!p.genreVer && p.genre === 'rpg') p.genre = 'turnrpg'; });
+            parsed.projects.forEach(p => {
+              if (!p.genreVer && p.genre === 'rpg') p.genre = 'turnrpg';
+              if (typeof p.description !== 'string') p.description = ''; // 예전 저장본에 문장 설명 칸을 붙여준다
+            });
             return parsed;
           }
         }
@@ -582,6 +620,7 @@
       });
       document.getElementById('delProjBtn').disabled = store.projects.length <= 1;
       document.getElementById('kwInput').value = cur.keywords || '';
+      document.getElementById('descInput').value = cur.description || '';
     }
 
     function renderGenres() {
@@ -593,8 +632,9 @@
         btn.className = 'genre-chip' + (cur.genre === key ? ' active' : '');
         btn.textContent = g.label;
         btn.onclick = () => {
-          const kw = document.getElementById('kwInput').value.trim();
-          const fresh = makeProject(key, kw);
+          if (busy) return;
+          const kw = readKw();
+          const fresh = makeProject(key, kw, readDesc());
           fresh.id = cur.id;
           const idx = store.projects.findIndex(p => p.id === cur.id);
           store.projects[idx] = fresh;
@@ -676,19 +716,26 @@
         b.className = 'btn sm';
         b.textContent = '+ ' + label;
         b.onclick = async () => {
-          const item = await callAI({
-            mode: 'node',
-            genreLabel: GENRES[cur.genre].label,
-            keywords: cur.keywords || '',
-            nodeType: type,
-            parentContext: `${node.title}: ${node.body}`
-          }, () => IdeaEngine.generateNode(cur.genre, type, cur.keywords || ''));
-          const child = { id: uid(), type, title: item.title, body: item.body, pinned: false, children: [] };
-          node.children = node.children || [];
-          node.children.push(child);
-          selectedId = child.id;
-          saveStore();
-          renderAll();
+          if (busy) return;
+          setBusy(true);
+          try {
+            const item = await callAI({
+              mode: 'node',
+              genreLabel: GENRES[cur.genre].label,
+              keywords: cur.keywords || '',
+              description: cur.description || '',
+              nodeType: type,
+              parentContext: `${node.title}: ${node.body}`
+            }, () => IdeaEngine.generateNode(cur.genre, type, cur.keywords || '', '', cur.description || ''));
+            const child = { id: uid(), type, title: item.title, body: item.body, pinned: false, children: [] };
+            node.children = node.children || [];
+            node.children.push(child);
+            selectedId = child.id;
+            saveStore();
+            renderAll();
+          } finally {
+            setBusy(false);
+          }
         };
         grpAdd.appendChild(b);
       });
@@ -700,18 +747,25 @@
       reroll.className = 'btn sm';
       reroll.textContent = '🎲 다시';
       reroll.onclick = async () => {
-        const next = await callAI({
-          mode: 'node',
-          genreLabel: GENRES[cur.genre].label,
-          keywords: cur.keywords || '',
-          nodeType: node.type,
-          parentContext: `${cur.tree.title}: ${cur.tree.body}`,
-          excludeTitle: node.title
-        }, () => IdeaEngine.generateNode(cur.genre, node.type, cur.keywords || '', node.title));
-        node.title = next.title;
-        node.body = next.body;
-        saveStore();
-        renderAll();
+        if (busy) return;
+        setBusy(true);
+        try {
+          const next = await callAI({
+            mode: 'node',
+            genreLabel: GENRES[cur.genre].label,
+            keywords: cur.keywords || '',
+            description: cur.description || '',
+            nodeType: node.type,
+            parentContext: `${cur.tree.title}: ${cur.tree.body}`,
+            excludeTitle: node.title
+          }, () => IdeaEngine.generateNode(cur.genre, node.type, cur.keywords || '', node.title, cur.description || ''));
+          node.title = next.title;
+          node.body = next.body;
+          saveStore();
+          renderAll();
+        } finally {
+          setBusy(false);
+        }
       };
       grpUtil.appendChild(reroll);
 
@@ -769,6 +823,7 @@
       const gLabel = GENRES[cur.genre].label;
       const items = collectPinned(cur.tree);
       const lines = [`# [${gLabel}] ${cur.tree.title}`, `${cur.tree.body}`, ''];
+      if (cur.description) lines.splice(2, 0, `> 문장 컨셉: ${cur.description}`, '');
       items.slice(1).forEach(it => {
         const meta = TYPE_META[it.type] || TYPE_META.loop;
         lines.push(`- **${meta.label}**: ${it.title} — ${it.body}`);
@@ -794,7 +849,8 @@
       return {
         title: cur.tree.title,
         body: cur.tree.body,
-        keywords: document.getElementById('kwInput').value.trim(),
+        keywords: readKw(),
+        description: readDesc(),
         nodes
       };
     }
@@ -828,6 +884,8 @@
 
     async function requestDiagnosis(idea) {
       const cur = getCur();
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 50000); // 진단은 조금 더 길게, 넘으면 로컬 진단
       try {
         const res = await fetch('/api/generate', {
           method: 'POST',
@@ -837,8 +895,10 @@
             genreKey: cur.genre,
             genreLabel: GENRES[cur.genre].label,
             keywords: idea.keywords,
+            description: idea.description || '',
             idea
-          })
+          }),
+          signal: ctl.signal
         });
         if (!res.ok) {
           let detail = '';
@@ -854,6 +914,8 @@
         const local = IdeaEngine.diagnoseIdea(idea, cur.genre);
         local._err = String((err && err.message) || err || '').slice(0, 200);
         return local;
+      } finally {
+        clearTimeout(timer);
       }
     }
 
@@ -863,13 +925,15 @@
       const idea = gatherIdea();
       if (!idea.title && !idea.body) { setStatus('먼저 보드에 아이디어를 만들어 주세요'); return; }
       btn.disabled = true;
+      setBusy(true);
       setStatus('히트 유형 진단 중... (AI는 최대 1분 정도 걸릴 수 있어요)');
       const result = await requestDiagnosis(idea);
       cur.keywords = idea.keywords;
+      cur.description = idea.description || '';
       cur.diagnosis = result;
       saveStore();
       setStatus('');
-      btn.disabled = false;
+      setBusy(false);
       renderDiagnosis();
       renderBrief();
       const panel = document.getElementById('diagPanel');
@@ -985,7 +1049,7 @@
     };
     document.getElementById('newProjBtn').onclick = () => {
       const cur = getCur();
-      const np = makeProject(cur.genre, document.getElementById('kwInput').value.trim());
+      const np = makeProject(cur.genre, readKw(), readDesc());
       store.projects.push(np); store.activeId = np.id; selectedId = 'root'; saveStore(); renderAll();
     };
     document.getElementById('delProjBtn').onclick = () => {
@@ -994,67 +1058,105 @@
       store.activeId = store.projects[0].id; selectedId = 'root'; saveStore(); renderAll();
     };
 
-    async function regenerateAllWithAI(kw) {
+    async function regenerateAllWithAI(kw, desc) {
       const cur = getCur();
+      if (busy) return;
+      setBusy(true);
+      kw = (kw || '').trim();
+      desc = (desc || '').trim();
       cur.keywords = kw;
-      const seed = await callAI({
-        mode: 'node',
-        genreLabel: GENRES[cur.genre].label,
-        keywords: kw,
-        nodeType: 'root',
-        excludeTitle: cur.tree.title
-      }, () => IdeaEngine.generateSeed(cur.genre, kw));
-      cur.tree.title = seed.title;
-      cur.tree.body = seed.body;
+      cur.description = desc;
+      try {
+        const seed = await callAI({
+          mode: 'node',
+          genreLabel: GENRES[cur.genre].label,
+          keywords: kw,
+          description: desc,
+          nodeType: 'root',
+          excludeTitle: cur.tree.title
+        }, () => IdeaEngine.generateSeed(cur.genre, kw, desc));
+        cur.tree.title = seed.title;
+        cur.tree.body = seed.body;
 
-      const expanded = await callAI({
-        mode: 'expandAll',
-        genreLabel: GENRES[cur.genre].label,
-        keywords: kw,
-        parentContext: `${seed.title}: ${seed.body}`
-      }, () => ({
-        items: ['loop', 'story', 'twist'].map(type => ({ type, ...IdeaEngine.generateNode(cur.genre, type, kw) }))
-      }));
+        const expanded = await callAI({
+          mode: 'expandAll',
+          genreLabel: GENRES[cur.genre].label,
+          keywords: kw,
+          description: desc,
+          parentContext: `${seed.title}: ${seed.body}`
+        }, () => ({
+          items: ['loop', 'story', 'twist'].map(type => ({ type, ...IdeaEngine.generateNode(cur.genre, type, kw, '', desc) }))
+        }));
 
-      cur.tree.children = (expanded.items || []).slice(0, 6).map(it => ({
-        id: uid(), type: it.type, title: it.title, body: it.body, pinned: true, children: []
-      }));
-      selectedId = 'root';
-      saveStore();
-      renderAll();
+        cur.tree.children = (expanded.items || []).slice(0, 6).map(it => ({
+          id: uid(), type: it.type, title: it.title, body: it.body, pinned: true, children: []
+        }));
+        selectedId = 'root';
+        saveStore();
+        renderAll();
+      } finally {
+        setBusy(false);
+      }
     }
 
-    document.getElementById('newSeedBtn').onclick = () => regenerateAllWithAI(document.getElementById('kwInput').value.trim());
-    document.getElementById('mixBtn').onclick = () => regenerateAllWithAI(document.getElementById('kwInput').value.trim());
+    document.getElementById('newSeedBtn').onclick = () => regenerateAllWithAI(readKw(), readDesc());
+    document.getElementById('mixBtn').onclick = () => regenerateAllWithAI(readKw(), readDesc());
 
     document.querySelectorAll('#kwTags .kw-tag').forEach(btn => {
       btn.onclick = () => {
-        document.getElementById('kwInput').value = btn.textContent.replace(/^[^\s]+\s+/, '').trim();
+        const clean = btn.textContent.replace(/^[^\s]+\s+/, '').trim();
+        document.getElementById('kwInput').value = clean;
+        const cur = getCur();
+        cur.keywords = clean;
+        saveStore();
       };
+    });
+
+    // 입력 중인 키워드/문장은 프로젝트에 바로 저장한다 (탭을 바꿔도 남아 있게)
+    document.getElementById('kwInput').addEventListener('input', () => {
+      const cur = getCur();
+      cur.keywords = readKw();
+      saveStore();
+    });
+    document.getElementById('descInput').addEventListener('input', () => {
+      const cur = getCur();
+      cur.description = readDesc();
+      saveStore();
     });
 
     document.getElementById('expandAllBtn').onclick = async () => {
       const cur = getCur();
-      const kw = document.getElementById('kwInput').value.trim();
-      const expanded = await callAI({
-        mode: 'expandAll',
-        genreLabel: GENRES[cur.genre].label,
-        keywords: kw,
-        parentContext: `${cur.tree.title}: ${cur.tree.body}`
-      }, () => ({
-        items: ['loop', 'story', 'twist', 'econ', 'level', 'art'].map(type => ({ type, ...IdeaEngine.generateNode(cur.genre, type, kw) }))
-      }));
-      cur.tree.children = (expanded.items || []).map(it => ({
-        id: uid(), type: it.type, title: it.title, body: it.body, pinned: true, children: []
-      }));
-      selectedId = 'root';
-      saveStore();
-      renderAll();
+      if (busy) return;
+      const kw = readKw();
+      const desc = readDesc();
+      setBusy(true);
+      cur.keywords = kw;
+      cur.description = desc;
+      try {
+        const expanded = await callAI({
+          mode: 'expandAll',
+          genreLabel: GENRES[cur.genre].label,
+          keywords: kw,
+          description: desc,
+          parentContext: `${cur.tree.title}: ${cur.tree.body}`
+        }, () => ({
+          items: ['loop', 'story', 'twist', 'econ', 'level', 'art'].map(type => ({ type, ...IdeaEngine.generateNode(cur.genre, type, kw, '', desc) }))
+        }));
+        cur.tree.children = (expanded.items || []).map(it => ({
+          id: uid(), type: it.type, title: it.title, body: it.body, pinned: true, children: []
+        }));
+        selectedId = 'root';
+        saveStore();
+        renderAll();
+      } finally {
+        setBusy(false);
+      }
     };
 
     document.getElementById('resetBtn').onclick = () => {
       const cur = getCur();
-      const fresh = makeProject(cur.genre, '');
+      if (busy) return;
+      const fresh = makeProject(cur.genre, '', '');
       fresh.id = cur.id;
       const idx = store.projects.findIndex(p => p.id === cur.id);
       store.projects[idx] = fresh;

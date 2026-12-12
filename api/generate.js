@@ -39,6 +39,7 @@ function buildIdeaText(idea) {
   if (i.title) lines.push(`제목/코어: ${i.title}`);
   if (i.body) lines.push(`설명: ${i.body}`);
   if (i.keywords) lines.push(`키워드: ${i.keywords}`);
+  if (i.description) lines.push(`문장으로 쓴 컨셉: ${i.description}`);
   const nodes = Array.isArray(i.nodes) ? i.nodes.slice(0, 18) : [];
   if (nodes.length) {
     lines.push('보드 노드:');
@@ -135,9 +136,10 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const { mode = 'node', genreLabel = '로그라이크', keywords = '', nodeType = 'root', parentContext = '', excludeTitle = '', idea = null } = req.body || {};
+    const { mode = 'node', genreLabel = '로그라이크', keywords = '', description = '', nodeType = 'root', parentContext = '', excludeTitle = '', idea = null } = req.body || {};
 
-    const kwLine = keywords ? `반드시 녹여낼 키워드/테마: "${keywords}" (단순히 제목 앞에 붙이지 말고 메커니즘과 설정 안에 자연스럽게 녹여낼 것).` : '자유롭고 참신한 테마를 선택할 것.';
+    const kwLine = keywords ? `반드시 녹여낼 키워드/테마: "${keywords}" (단어가 여러 개면 하나도 빠뜨리지 말고 메커니즘과 설정 안에 각각 자연스럽게 녹여낼 것).` : '자유롭고 참신한 테마를 선택할 것.';
+    const descLine = description ? `사용자가 문장으로 쓴 컨셉(이 상황을 게임의 코어로 삼을 것): "${description}"` : '';
     const ctxLine = parentContext ? `현재 상위 기획 맥락:\n${parentContext}` : '';
     const exclLine = excludeTitle ? `직전 아이디어("${excludeTitle}")와는 완전히 다른 방향으로 생성할 것.` : '';
 
@@ -149,7 +151,7 @@ module.exports = async function handler(req, res) {
 
 [현재 보드]
 ${buildIdeaText(idea)}
-
+${description ? `\n[사용자가 문장으로 쓴 컨셉]\n"${description}" — 이 문장의 상황·인물·규칙을 기획의 코어로 보고 진단하세요. 보드 문장보다 이 문장과 어긋나는 부분이 있으면 리스크로 짚어 주세요.\n` : ''}
 [7개 유형]
 ${HIT_FRAMEWORK}
 
@@ -187,10 +189,11 @@ secondary는 없으면 null로 두세요. strength는 강/중/약/없음 중 하
       prompt = `당신은 인디/상용 게임 기획자입니다.
 장르: ${genreLabel}
 ${kwLine}
+${descLine}
 ${ctxLine}
 
 위 컨셉을 바탕으로 마인드맵의 6가지 하위 노드를 한국어로 작성하세요.
-반드시 아래 JSON 형식으로만 응답하세요:
+${description ? '사용자의 문장 컨셉이 있으면 6개 노드가 모두 그 상황(인물·장소·규칙)에서 이어지게 하고, 각 노드 본문 첫머리에서 그 상황과 어떻게 붙는지 드러내세요.\n' : ''}반드시 아래 JSON 형식으로만 응답하세요:
 {
   "items": [
     { "type": "loop", "title": "15자 이내 핵심 제목", "body": "1~2문장 구체적 설명" },
@@ -207,11 +210,12 @@ ${ctxLine}
 장르: ${genreLabel}
 생성할 항목: ${desc}
 ${kwLine}
+${descLine}
 ${ctxLine}
 ${exclLine}
 
 뻔하지 않고 당장 프로토타입을 만들고 싶어지는 구체적인 아이디어를 한국어로 1개 제안하세요.
-반드시 아래 JSON 형식으로만 응답하세요:
+${description ? '사용자의 문장 컨셉이 있으면 그것을 코어로 삼고, 키워드가 있으면 그것도 함께 엮으세요.\n' : ''}반드시 아래 JSON 형식으로만 응답하세요:
 {
   "title": "20자 이내의 강렬한 제목",
   "body": "구체적인 메커니즘·재미 포인트가 드러나는 1~2문장 설명"
@@ -222,20 +226,30 @@ ${exclLine}
       ? [process.env.GEMINI_MODEL]
       : ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 
-    let gRes, lastErr = '';
+    // 한 모델이 응답하지 않을 때 요청을 오래 잡고 있으면 화면이 멈춘 것처럼 보인다.
+    // 22초를 넘기면 그 시도를 버리고(다음 모델 또는 오류 응답) 클라이언트가 로컬 엔진으로 넘어간다.
+    const ATTEMPT_TIMEOUT_MS = 22000;
+    let gRes = null, lastErr = '';
     for (const model of models) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      gRes = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: mode === 'diagnose' ? 0.7 : 1.05,
-            responseMimeType: 'application/json'
-          }
-        })
-      });
+      try {
+        gRes = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: mode === 'diagnose' ? 0.7 : 1.05,
+              responseMimeType: 'application/json'
+            }
+          }),
+          signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS)
+        });
+      } catch (e) {
+        gRes = null;
+        lastErr = `request failed: ${(e && e.message) || e}`;
+        continue;
+      }
       if (gRes.ok) break;
       lastErr = await gRes.text();
       if (gRes.status !== 503 && gRes.status !== 404 && gRes.status !== 429) break;

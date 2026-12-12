@@ -425,57 +425,209 @@
     return chosen;
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // 키워드 · 문장 설명 해석
+  // ─────────────────────────────────────────────────────────────
   function parseKeywords(kwRaw) {
     if (!kwRaw) return [];
-    return kwRaw.split(/[,\s/·]+/).map(s => s.trim()).filter(Boolean);
+    const out = [];
+    String(kwRaw).split(/[,\s/·]+/).forEach(part => {
+      const k = part.trim();
+      if (k && out.indexOf(k) < 0) out.push(k); // 같은 키워드를 두 번 넣어도 한 번만
+    });
+    return out;
   }
 
-  function generateSeed(genreKey, kwRaw) {
+  // 받침 유무로 조사를 고른다 (한글 음절이 아니면 받침 없는 것으로 본다)
+  function hasBatchim(word) {
+    const s = String(word || '').trim();
+    if (!s) return false;
+    const code = s.charCodeAt(s.length - 1);
+    if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0;
+    return false;
+  }
+  function isRieul(word) {
+    const s = String(word || '').trim();
+    if (!s) return false;
+    const code = s.charCodeAt(s.length - 1);
+    return code >= 0xac00 && code <= 0xd7a3 && (code - 0xac00) % 28 === 8;
+  }
+  function eun(word) { return hasBatchim(word) ? '은' : '는'; }
+  function iga(word) { return hasBatchim(word) ? '이' : '가'; }
+  function gwa(word) { return hasBatchim(word) ? '과' : '와'; }
+  function eul(word) { return hasBatchim(word) ? '을' : '를'; }
+  function euro(word) { return hasBatchim(word) && !isRieul(word) ? '으로' : '로'; }
+  function q(word) { return `'${word}'`; }
+
+  // 문장 설명 정리 — 앞뒤 공백·구두점과 끝의 '게임'을 떼고 제목/전제로 쓴다
+  function cleanDescription(raw) {
+    return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  }
+  function descriptionTitle(desc, maxLen) {
+    let t = cleanDescription(desc)
+      .replace(/[\s.!?~,，、]+$/, '')
+      .replace(/(게임|겜)$/, '')
+      .trim();
+    const max = maxLen || 30;
+    if (t.length > max) {
+      const cut = t.lastIndexOf(' ', max);
+      t = (cut > 10 ? t.slice(0, cut) : t.slice(0, max)) + '…';
+    }
+    return t;
+  }
+  function descriptionClause(desc, maxLen) {
+    const t = cleanDescription(desc);
+    const first = t.split(/[.!?]\s*/)[0] || t;
+    const max = maxLen || 58;
+    return first.length > max ? first.slice(0, max - 1) + '…' : first;
+  }
+  function clip(text, maxLen) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    const max = maxLen || 28;
+    if (t.length <= max) return t;
+    const cut = t.lastIndexOf(' ', max);
+    return (cut > 8 ? t.slice(0, cut) : t.slice(0, max)) + '…';
+  }
+  function shortTitle(raw, maxLen) {
+    const t = String(raw || '').replace(/\s+/g, ' ').trim();
+    const arrow = t.split('→')[0].trim();
+    if (arrow && arrow !== t) return clip(arrow, maxLen || 22);
+    return t.length <= (maxLen || 22) + 4 ? t : clip(t, maxLen || 22);
+  }
+  function endDot(text) {
+    const t = String(text || '').trim();
+    return /[.!?…]$/.test(t) ? t : t + '.';
+  }
+
+  // 키워드가 여러 개일 때 각 키워드에 맡길 역할 — 3개 이상도 하나도 버리지 않는다
+  const KW_SLOTS = ['무대', '핵심 기믹', '자원·대가', '조연 캐릭터', '환경 규칙', '최종 목표'];
+  function kwSlot(i) { return KW_SLOTS[i] || '추가 요소'; }
+  function kwSlotLine(kws) {
+    return kws.map((k, i) => {
+      const slot = kwSlot(i);
+      return `${q(k)}${eun(k)} ${slot}${euro(slot)}`;
+    }).join(', ') + ' 기능한다';
+  }
+  function kwChain(kws) { return kws.map(q).join(' × '); }
+  function kwAxis(kws) {
+    if (!kws.length) return '';
+    if (kws.length === 1) return `${q(kws[0])}${eul(kws[0])} 축`;
+    return `${kws.map(q).join('·')}${eul(kws[kws.length - 1])} 축`;
+  }
+  function kwExtras(kws) {
+    const extras = kws.slice(3);
+    if (!extras.length) return '';
+    return ` 여기에 ${extras.map(q).join(', ')}${iga(extras[extras.length - 1])} 조연·환경·아이템으로 매 판 다시 등장해 변주를 만든다.`;
+  }
+
+  function generateSeed(genreKey, kwRaw, description) {
     const g = GENRE_DATA[genreKey] || GENRE_DATA.roguelike;
-    const kws = parseKeywords(kwRaw);
-    const k1 = kws[0] || pickFresh(DEFAULT_THEMES);
-    const k2 = kws[1] || (kws.length === 1 ? pickFresh(g.roles) : pickFresh(DEFAULT_THEMES, k1));
+    const kws = parseKeywords(kwRaw).slice(0, 6);
+    const desc = cleanDescription(description);
+    const descTitle = desc ? descriptionTitle(desc) : '';
+    const descPremise = desc ? descriptionClause(desc) : '';
+    const genreName = g.label.replace(/^[^\s]+\s+/, '');
     const role = pickFresh(g.roles);
     const verb = pickFresh(g.verbs);
     const cost = pickFresh(g.costs);
     const goal = pickFresh(g.goals);
+    const costPart = `대가는 ${q(cost)}`;
+    const descLead = descPremise ? `"${descPremise}" 상황에서 출발해 ` : '';
 
-    const templates = kws.length
-      ? [
-          {
-            title: `${k1} 속의 ${k2} (${role})`,
-            body: `'${k1}' 배경에서 ${k2} 요소를 활용해 ${verb} 진행하고, '${cost}'을(를) 대가로 버티며 ${goal}.`
-          },
-          {
-            title: `${k1} × ${k2} 변칙 ${g.label.replace(/^[^\s]+\s+/, '')}`,
-            body: `${role}가 '${k1}'의 규칙과 '${k2}' 기믹을 엮어 ${verb} 판을 뒤집고, 결국 ${goal}.`
-          },
-          {
-            title: `${k2}로 굴러가는 ${k1}`,
-            body: `평범한 시스템 대신 '${k1}'과 '${k2}'가 핵심 자원으로 작동하며, ${cost} 리스크를 안고 ${goal}.`
-          }
-        ]
-      : [
-          {
-            title: `${k1}의 ${role}`,
-            body: `'${k1}' 무대에서 ${verb} 성장하지만, 매 순간 '${cost}'을(를) 걸어야 하고 끝내 ${goal}.`
-          },
-          {
-            title: `${k1} × ${k2}`,
-            body: `'${k1}'과 '${k2}'가 충돌하는 세계에서 ${role}가 되어 ${verb} ${goal}.`
-          }
-        ];
+    // ① 키워드도 문장 설명도 없음 — 기본 테마 두 개를 충돌시킨다
+    if (!kws.length && !desc) {
+      const k1 = pickFresh(DEFAULT_THEMES);
+      const k2 = pickFresh(DEFAULT_THEMES, k1);
+      return pickFresh([
+        {
+          title: `${k1}의 ${role}`,
+          body: `${q(k1)} 무대에서 ${verb} 성장하지만, 매 순간 ${costPart}${eul(cost)} 감당해야 하고 끝내 ${goal}.`
+        },
+        {
+          title: `${k1} × ${k2}`,
+          body: `${q(k1)}${gwa(k1)} ${q(k2)}${iga(k2)} 충돌하는 세계에서 ${role}${iga(role)} 되어 ${verb} ${goal}.`
+        }
+      ]);
+    }
 
-    return pickFresh(templates);
+    // ② 문장 설명만 있음 — 그 상황을 1막으로 삼는다
+    if (!kws.length && desc) {
+      const theme = pickFresh(DEFAULT_THEMES);
+      return pickFresh([
+        {
+          title: descTitle,
+          body: `"${descPremise}" — 이 상황을 1막으로 삼아 ${q(theme)}${eul(theme)} 무대로 ${role}${iga(role)} ${verb} ${goal}. ${costPart}.`
+        },
+        {
+          title: descTitle,
+          body: `"${descPremise}"에서 시작해 ${q(theme)}까지 판이 넓어진다. ${role}${iga(role)} ${verb} 버티며 ${goal} — ${costPart}${eul(cost)} 매 순간 지불한다.`
+        }
+      ]);
+    }
+
+    // ③ 키워드 1~2개 — 무대 + 요소 조합
+    if (kws.length < 3) {
+      const k1 = kws[0];
+      const k2 = kws[1] || pickFresh(g.roles);
+      const picked = pickFresh([
+        {
+          title: descTitle || `${k1} 속의 ${k2} (${role})`,
+          body: `${q(k1)} 배경에서 ${q(k2)} 요소를 활용해 ${verb} 진행하고, ${costPart}${eul(cost)} 걸며 ${goal}.`
+        },
+        {
+          title: descTitle || `${k1} × ${k2} 변칙 ${genreName}`,
+          body: `${role}${iga(role)} ${q(k1)}의 규칙과 ${q(k2)} 기믹을 엮어 ${verb} 판을 뒤집고, 결국 ${goal}. ${costPart}.`
+        },
+        {
+          title: descTitle || `${k2}${euro(k2)} 굴러가는 ${k1}`,
+          body: `평범한 시스템 대신 ${q(k1)}${gwa(k1)} ${q(k2)}${iga(k2)} 핵심 자원으로 작동하며, ${costPart} 리스크를 안고 ${goal}.`
+        }
+      ]);
+      if (descLead) picked.body = descLead + picked.body;
+      return picked;
+    }
+
+    // ④ 키워드 3개 이상 — 모든 키워드에 역할을 부여해 하나도 빠뜨리지 않는다
+    const stage = kws[0];
+    const hook = kws[1];
+    const lever = kws[2];
+    const extraLine = kwExtras(kws);
+    const slotLine = kwSlotLine(kws);
+    return pickFresh([
+      {
+        title: descTitle || kwChain(kws),
+        body: `${descLead}${slotLine}. ${q(stage)} 무대에서 ${role}${iga(role)} ${verb} ${goal}. 매 사이클 ${q(cost)}${eul(cost)} 대가로 지불한다.${extraLine}`
+      },
+      {
+        title: descTitle || `${stage} ${genreName}: ${hook} × ${lever}`,
+        body: `${descLead}${slotLine}. ${q(hook)} 기믹이 ${q(lever)}${gwa(lever)} 맞물려 ${role}${iga(role)} ${verb} ${goal}.${extraLine || ` 대가는 ${q(cost)}.`}`
+      },
+      {
+        title: descTitle || `${lever}${eul(lever)} 건 ${stage}의 ${role}`,
+        body: `${descLead}${slotLine}. ${q(lever)}${eul(lever)} 중심 자원으로 굴리는 ${role}${iga(role)} ${q(stage)}에서 ${verb} ${goal}. 대가는 ${q(cost)}.${extraLine}`
+      }
+    ]);
   }
 
-  function generateNode(genreKey, type, kwRaw, excludeTitle) {
+  // 노드 본문에서 문장 설명을 각 항목의 언어로 이어 붙인다
+  const DESC_LINK = {
+    loop: c => `"${c}"의 하루를 한 판 순환으로 압축하면`,
+    story: c => `"${c}"에서 시작하는 이야기로 묶으면`,
+    twist: c => `"${c}"의 규칙을 한 번 더 비틀면`,
+    econ: c => `"${c}"에서 오가는 것을 자원으로 잡으면`,
+    level: c => `"${c}"의 장소를 무대로 옮기면`,
+    art: c => `"${c}"의 공기를 화면에 옮기면`,
+    ref: c => `"${c}" 같은 정서를 기다린 유저에게`
+  };
+
+  function generateNode(genreKey, type, kwRaw, excludeTitle, description) {
     const g = GENRE_DATA[genreKey] || GENRE_DATA.roguelike;
-    const kws = parseKeywords(kwRaw);
+    const kws = parseKeywords(kwRaw).slice(0, 6);
+    const desc = cleanDescription(description);
     const k1 = kws[0];
     const k2 = kws[1];
 
-    if (type === 'root') return generateSeed(genreKey, kwRaw);
+    if (type === 'root') return generateSeed(genreKey, kwRaw, description);
 
     const map = {
       loop: g.loops,
@@ -494,39 +646,47 @@
     let title = parts[0];
     let body = parts[1] || raw;
     if (parts.length === 1) {
-      // Split long sentence into punchy title + detail
-      const idx = raw.indexOf('는데');
-      if (raw.length > 28) {
-        const words = raw.split(' ');
-        title = words.slice(0, Math.min(4, words.length)).join(' ');
-        body = raw;
-      } else {
-        title = raw;
-        body = raw;
-      }
+      // 한 문장짜리 항목은 화살표/길이 기준으로 제목과 본문을 나눈다
+      title = shortTitle(raw);
+      body = raw;
     }
 
-    if (k1) {
-      const kwPhrase = k2 ? `'${k1}'·'${k2}'` : `'${k1}'`;
+    if (kws.length) {
+      // 키워드 1~2개는 축으로, 3개 이상은 각 키워드의 역할까지 밝혀 전부 엮는다
+      const head = kws.length >= 3
+        ? kwSlotLine(kws)
+        : `${kwAxis(kws)}으로 삼는다`;
+      const extras = kws.length >= 3 ? kwExtras(kws) : '';
+      const descLink = desc && DESC_LINK[type]
+        ? `${DESC_LINK[type](descriptionClause(desc))} — `
+        : '';
+      const kwPhrase = k2 ? `${q(k1)}·${q(k2)}` : q(k1);
+
       if (type === 'loop') {
-        title = `${k1} 중심 루프: ${title.slice(0, 18)}`;
-        body = `${kwPhrase} 요소를 매 사이클 핵심 보상으로 엮어 — ${raw}`;
+        title = `${k1} 중심 루프: ${clip(title, 18)}`;
+        body = `${head}. ${descLink}매 사이클 ${kwPhrase}${eul(k2 || k1)} 다시 보상으로 돌려받는 흐름 — ${endDot(raw)}${extras}`;
       } else if (type === 'story') {
         title = `${k1} 서사 훅`;
-        body = `${kwPhrase}의 비밀이 얽힌 설정: ${raw}`;
+        body = `${head}. ${descLink}${kwPhrase}${eul(k2 || k1)} 세계관의 축으로 — ${endDot(raw)}${extras}`;
       } else if (type === 'twist') {
         title = `${k1} 기믹 비틀기`;
-        body = `${kwPhrase} 특성을 역이용해 규칙을 깬다 — ${raw}`;
+        body = `${head}. ${descLink}${kwPhrase} 특성을 역이용해 규칙을 깬다 — ${endDot(raw)}${extras}`;
       } else if (type === 'econ') {
         title = `${k1} 기반 재화·성장`;
-        body = `${kwPhrase} 자원을 소모/축적하는 구조: ${raw}`;
+        body = `${head}. ${descLink}${kwPhrase} 자원을 소모·축적하는 구조 — ${endDot(raw)}${extras}`;
       } else if (type === 'level') {
         title = `${k1} 무대·레벨`;
-        body = `${kwPhrase} 환경 기믹이 작동하는 맵: ${raw}`;
+        body = `${head}. ${descLink}${kwPhrase} 환경 기믹이 작동하는 맵 — ${endDot(raw)}${extras}`;
       } else if (type === 'art') {
         title = `${k1} 톤앤매너`;
-        body = `${kwPhrase} 분위기를 살리는 시청각 연출: ${raw}`;
+        body = `${head}. ${descLink}${kwPhrase} 분위기를 살리는 시청각 연출 — ${endDot(raw)}${extras}`;
+      } else if (type === 'ref') {
+        title = `${k1} 타겟·레퍼런스`;
+        body = `${head}. ${descLink}${kwPhrase}${eul(k2 || k1)} 좋아할 팬층에 맞춘 조합 — ${endDot(raw)}${extras}`;
       }
+    } else if (desc && DESC_LINK[type]) {
+      // 키워드 없이 문장 설명만 있어도 각 노드가 그 상황에 붙어 있게 한다
+      body = `${DESC_LINK[type](descriptionClause(desc))} — ${endDot(body)}`;
     }
 
     return { title, body };
@@ -656,10 +816,11 @@
 
   function hitBuckets(idea) {
     idea = idea || {};
-    const b = { all: '', root: '', kw: '', art: '', twist: '', loop: '', econ: '', level: '', story: '', ref: '' };
+    const b = { all: '', root: '', kw: '', desc: '', art: '', twist: '', loop: '', econ: '', level: '', story: '', ref: '' };
     b.root = `${idea.title || ''} ${idea.body || ''}`.trim();
     b.kw = String(idea.keywords || '').trim();
-    b.all = `${b.root} ${b.kw}`.trim();
+    b.desc = String(idea.description || '').trim();
+    b.all = `${b.root} ${b.kw} ${b.desc}`.trim();
     (idea.nodes || []).forEach(n => {
       if (!n) return;
       const t = String(n.title || '').trim();
@@ -859,6 +1020,7 @@
     GENRES: GENRE_DATA,
     generateSeed,
     generateNode,
+    parseKeywords,
     diagnoseIdea,
     normalizeDiagnosis,
     HIT_ORDER,
