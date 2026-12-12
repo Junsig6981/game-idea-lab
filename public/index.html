@@ -1091,6 +1091,7 @@
         cur.tree.children = (expanded.items || []).slice(0, 6).map(it => ({
           id: uid(), type: it.type, title: it.title, body: it.body, pinned: true, children: []
         }));
+        cur.diagnosis = null; // 보드를 새로 만들었으면 예전 진단은 더 이상 이 기획의 진단이 아니다
         selectedId = 'root';
         saveStore();
         renderAll();
@@ -1145,6 +1146,7 @@
         cur.tree.children = (expanded.items || []).map(it => ({
           id: uid(), type: it.type, title: it.title, body: it.body, pinned: true, children: []
         }));
+        cur.diagnosis = null; // 보드가 바뀌었으니 예전 진단 지우기
         selectedId = 'root';
         saveStore();
         renderAll();
