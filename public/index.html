@@ -527,10 +527,11 @@
       });
     }
 
-    async function callAI(payload, fallbackFn) {
-      setStatus('AI 생성 중... (30초 넘으면 로컬 엔진으로)');
+    async function callAI(payload, fallbackFn, timeoutMs) {
+      const limit = timeoutMs || AI_TIMEOUT_MS;
+      setStatus(`AI 생성 중... (${Math.round(limit / 1000)}초 넘으면 로컬 엔진으로)`);
       const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), AI_TIMEOUT_MS);
+      const timer = setTimeout(() => ctl.abort(), limit);
       try {
         const res = await fetch('/api/generate', {
           method: 'POST',
@@ -1077,6 +1078,7 @@
         }, () => IdeaEngine.generateSeed(cur.genre, kw, desc));
         cur.tree.title = seed.title;
         cur.tree.body = seed.body;
+        renderAll(); // 염셈이 먼저 뜨고, 6갈래는 아래에서 이어 채운다 (기다리는 동안 화면이 막막하지 않게)
 
         const expanded = await callAI({
           mode: 'expandAll',
@@ -1086,7 +1088,7 @@
           parentContext: `${seed.title}: ${seed.body}`
         }, () => ({
           items: ['loop', 'story', 'twist'].map(type => ({ type, ...IdeaEngine.generateNode(cur.genre, type, kw, '', desc) }))
-        }));
+        }), 45000);
 
         cur.tree.children = (expanded.items || []).slice(0, 6).map(it => ({
           id: uid(), type: it.type, title: it.title, body: it.body, pinned: true, children: []
@@ -1142,7 +1144,7 @@
           parentContext: `${cur.tree.title}: ${cur.tree.body}`
         }, () => ({
           items: ['loop', 'story', 'twist', 'econ', 'level', 'art'].map(type => ({ type, ...IdeaEngine.generateNode(cur.genre, type, kw, '', desc) }))
-        }));
+        }), 45000);
         cur.tree.children = (expanded.items || []).map(it => ({
           id: uid(), type: it.type, title: it.title, body: it.body, pinned: true, children: []
         }));
